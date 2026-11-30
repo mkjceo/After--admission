@@ -1,0 +1,17 @@
+project_id = "bsqoictqedpduzthruzg"
+
+# The public customer widget calls this with no login, so JWT checking must stay OFF here.
+# The function does its own checks (public_key, customer_ref, rate limits, owner token for "test").
+[functions.chat]
+verify_jwt = false
+
+# Called by the signed-in owner during onboarding: needs a valid user token.
+[functions.create-business]
+verify_jwt = true
+
+# Paystack calls this server-to-server and signs it; it verifies the signature itself.
+[functions.paystack-webhook]
+verify_jwt = false
+
+[functions.paystack-checkout]
+verify_jwt = true
