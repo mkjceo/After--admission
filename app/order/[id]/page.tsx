@@ -52,7 +52,8 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
 const PROGRESS_STEPS: OrderStatus[] = ["new", "confirmed", "fulfilled"];
 
 function isOrderStatus(value: string): value is OrderStatus {
-  return value in STATUS_LABEL;
+  // Object.hasOwn, not `in`: `in` also matches inherited keys such as "toString".
+  return Object.hasOwn(STATUS_LABEL, value);
 }
 
 function formatDate(iso: string): string {

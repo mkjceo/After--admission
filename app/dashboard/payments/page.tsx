@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getUserBusiness } from "@/lib/get-user-business";
+import FlashMessage from "@/components/flash-message";
 import PaymentMethodForm from "./payment-method-form";
 import PaymentMethodList from "./payment-method-list";
 import type { PaymentMethod } from "@/lib/types";
@@ -31,11 +32,7 @@ export default async function PaymentsPage({
       </p>
 
       {/* The success message is shown by PaymentMethodForm itself (it also resets the form). */}
-      {searchParams.error && (
-        <p role="alert" className="mb-4 rounded-sm border border-gold/40 bg-gold-dim px-3.5 py-2.5 text-sm text-ink">
-          {searchParams.error}
-        </p>
-      )}
+      <FlashMessage kind="error" code={searchParams.error} />
 
       <PaymentMethodForm businessId={business.id} />
       <PaymentMethodList methods={(methods ?? []) as PaymentMethod[]} />

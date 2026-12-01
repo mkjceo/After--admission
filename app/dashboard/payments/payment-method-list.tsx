@@ -4,6 +4,7 @@ import type { PaymentMethod } from "@/lib/types";
 import { togglePaymentMethod, deletePaymentMethod } from "@/lib/actions";
 import { useAction } from "@/components/use-action";
 import ActionError from "@/components/action-error";
+import ConfirmDeleteButton from "@/components/confirm-delete-button";
 
 const TYPE_LABEL: Record<string, string> = {
   paystack_link: "Paystack link",
@@ -35,7 +36,7 @@ function MethodRow({ method: m }: { method: PaymentMethod }) {
         )}
       </div>
       <div className="sm:shrink-0">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             disabled={isPending}
@@ -44,14 +45,12 @@ function MethodRow({ method: m }: { method: PaymentMethod }) {
           >
             {m.is_active ? "Hide" : "Show"}
           </button>
-          <button
-            type="button"
-            disabled={isPending}
-            onClick={() => run(() => deletePaymentMethod(m.id))}
-            className="btn-secondary min-h-[44px] flex-1 px-4 text-xs text-ink-muted sm:flex-none"
-          >
-            Delete
-          </button>
+          {/* Two steps: Delete turns into "Delete? Yes / Cancel". */}
+          <ConfirmDeleteButton
+            itemName={m.label || TYPE_LABEL[m.method_type] || "payment method"}
+            pending={isPending}
+            onConfirm={() => run(() => deletePaymentMethod(m.id))}
+          />
         </div>
         <ActionError message={error} className="mt-2" />
       </div>

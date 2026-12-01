@@ -16,16 +16,20 @@ export default function ConversationsView({
   activeConversation,
   explicitSelection,
   messages,
+  hasEarlier,
 }: {
   businessId: string;
   conversations: CustomerConversation[];
   activeConversation: CustomerConversation | null;
   explicitSelection: boolean;
   messages: CustomerMessage[];
+  hasEarlier: boolean;
 }) {
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
-
-  // Don't mount (and so don't subscribe/poll for) a thread that CSS is hiding on a phone.
+  // The server (and the first hydration pass) answers "not desktop": the default thread is
+  // then never mounted on a phone, so it cannot flash in and out or open a subscription it
+  // does not need. On a desktop it appears right after hydration. A thread the person opened
+  // on purpose (?id=) is shown from the first render on every screen.
+  const isDesktop = useMediaQuery("(min-width: 768px)", false);
   const showThread = activeConversation !== null && (explicitSelection || isDesktop);
 
   return (
@@ -56,11 +60,14 @@ export default function ConversationsView({
             conversationId={activeConversation.id}
             businessId={businessId}
             customerRef={activeConversation.customer_ref}
+            initialStatus={activeConversation.status}
+            initialAiPaused={activeConversation.ai_paused}
             messages={messages}
+            hasEarlier={hasEarlier}
           />
-        ) : (
+        ) : activeConversation === null ? (
           <p className="pt-16 text-center text-sm text-ink-muted">Select a conversation to view it.</p>
-        )}
+        ) : null}
       </div>
     </div>
   );

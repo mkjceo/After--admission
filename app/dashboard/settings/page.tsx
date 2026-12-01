@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getUserBusiness } from "@/lib/get-user-business";
 import { getPlan } from "@/lib/plans";
+import FlashMessage from "@/components/flash-message";
 import type { BusinessLink } from "@/lib/types";
 import CustomizationForm from "./customization-form";
 import LinksManager from "./links-manager";
@@ -47,16 +48,8 @@ export default async function SettingsPage({
         Customize how your AI's chat looks, and what customers see when they tap its profile.
       </p>
 
-      {searchParams.success && (
-        <p role="status" className="mb-4 rounded-sm border border-teal/30 bg-teal-dim px-3.5 py-2.5 text-sm text-teal">
-          {searchParams.success}
-        </p>
-      )}
-      {searchParams.error && (
-        <p role="alert" className="mb-4 rounded-sm border border-gold/40 bg-gold-dim px-3.5 py-2.5 text-sm text-ink">
-          {searchParams.error}
-        </p>
-      )}
+      <FlashMessage kind="success" code={searchParams.success} />
+      <FlashMessage kind="error" code={searchParams.error} />
 
       <div className="mb-8">
         <NotificationsToggle businessId={business.id} />

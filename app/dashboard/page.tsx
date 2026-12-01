@@ -8,12 +8,18 @@ import TestYourAI from "./test-your-ai";
 import SetupChecklist from "./setup-checklist";
 import ShareWidgetCard from "@/components/share-widget-card";
 import PaymentFailedBanner from "@/components/payment-failed-banner";
+import UsageBanner from "@/components/usage-banner";
+import FlashMessage from "@/components/flash-message";
 
 function currentPeriod() {
   return new Date().toISOString().slice(0, 7) + "-01";
 }
 
-export default async function DashboardOverviewPage() {
+export default async function DashboardOverviewPage({
+  searchParams,
+}: {
+  searchParams: { error?: string };
+}) {
   const { user, business, role } = await getUserBusiness();
   if (!user) redirect("/login");
   if (!business) redirect("/onboarding");
@@ -40,7 +46,6 @@ export default async function DashboardOverviewPage() {
   const messagesHandled = usage?.messages_count ?? 0;
   const included = plan.includedConversations;
   const percent = included > 0 ? Math.min(100, Math.round((used / included) * 100)) : 0;
-  const overage = Math.max(0, used - included);
   const hasKnowledge = (knowledgeCount ?? 0) > 0;
   const hasConversation = (conversationCount ?? 0) > 0;
 
@@ -58,8 +63,18 @@ export default async function DashboardOverviewPage() {
         Here's how {business.name}'s AI assistant is doing this month.
       </p>
 
+      <FlashMessage kind="error" code={searchParams.error} />
+
       {/* Only the owner can fix billing, so only the owner is told about it. */}
       {role === "owner" && business.payment_failed_at && <PaymentFailedBanner href="/dashboard/billing" />}
+
+      {/* Calm warning from 80% of this month's conversations, red at 100%. Only the owner can open Billing. */}
+      <UsageBanner
+        used={used}
+        included={included}
+        href={role === "owner" ? "/dashboard/billing" : undefined}
+        staffView={role !== "owner"}
+      />
 
       {hasKnowledge && <TestYourAI publicKey={business.public_key} businessName={business.name} />}
 
@@ -105,19 +120,6 @@ export default async function DashboardOverviewPage() {
         <p className="mt-3 text-xs text-ink-muted">
           {messagesHandled} messages handled · resets on the 1st
         </p>
-        {overage > 0 && (
-          <p className="mt-3 rounded-sm bg-gold-dim px-3 py-2 text-xs text-ink">
-            {overage} over your plan this month, roughly {currency(overage * plan.overageRate)} extra.
-            {role === "owner" && (
-              <>
-                {" "}
-                <Link href="/dashboard/billing" className="underline underline-offset-2">
-                  See billing
-                </Link>
-              </>
-            )}
-          </p>
-        )}
       </div>
     </div>
   );

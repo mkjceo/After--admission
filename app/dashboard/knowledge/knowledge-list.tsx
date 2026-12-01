@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { KnowledgeItem } from "@/lib/types";
 import { toggleKnowledgeItem, deleteKnowledgeItem, updateStock } from "@/lib/actions";
 import { currency } from "@/lib/plans";
 import { useAction } from "@/components/use-action";
 import ActionError from "@/components/action-error";
+import ConfirmDeleteButton from "@/components/confirm-delete-button";
 
 const TYPE_LABEL: Record<string, string> = {
   product: "Product",
@@ -45,7 +46,25 @@ function StockBadge({ quantity }: { quantity: number | null }) {
 function StockControls({ item }: { item: Item }) {
   const { run, isPending, error, setError } = useAction();
   const [value, setValue] = useState("");
-  const quantity = item.stock_quantity ?? null;
+  // The stock we last *know* the server has. -1 is computed from this, not from the prop,
+  // because the prop only catches up after the page refreshes: two quick taps would otherwise
+  // both send the same stale number. Buttons are disabled while a save is in flight, and the
+  // value moves forward the moment the server accepts it.
+  const [quantity, setQuantity] = useState<number | null>(item.stock_quantity ?? null);
+
+  useEffect(() => {
+    setQuantity(item.stock_quantity ?? null);
+  }, [item.stock_quantity]);
+
+  function save(next: number | null, after?: () => void) {
+    run(
+      () => updateStock(item.id, next),
+      () => {
+        setQuantity(next);
+        after?.();
+      }
+    );
+  }
 
   function submitExact() {
     const trimmed = value.trim();
@@ -53,7 +72,7 @@ function StockControls({ item }: { item: Item }) {
       setError("Enter a whole number, 0 or more.");
       return;
     }
-    run(() => updateStock(item.id, Number(trimmed)), () => setValue(""));
+    save(Number(trimmed), () => setValue(""));
   }
 
   return (
@@ -63,7 +82,7 @@ function StockControls({ item }: { item: Item }) {
           <button
             type="button"
             disabled={isPending}
-            onClick={() => run(() => updateStock(item.id, quantity - 1))}
+            onClick={() => save(quantity - 1)}
             className="btn-secondary min-h-[44px] px-4 text-xs"
             aria-label="Reduce stock by 1"
           >
@@ -94,7 +113,7 @@ function StockControls({ item }: { item: Item }) {
           <button
             type="button"
             disabled={isPending}
-            onClick={() => run(() => updateStock(item.id, null))}
+            onClick={() => save(null)}
             className="btn-secondary min-h-[44px] px-4 text-xs text-ink-muted"
           >
             Unlimited
@@ -132,7 +151,7 @@ function KnowledgeRow({ item }: { item: Item }) {
         </div>
       </div>
       <div className="sm:shrink-0">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             disabled={isPending}
@@ -141,14 +160,12 @@ function KnowledgeRow({ item }: { item: Item }) {
           >
             {item.is_active ? "Hide" : "Show"}
           </button>
-          <button
-            type="button"
-            disabled={isPending}
-            onClick={() => run(() => deleteKnowledgeItem(item.id))}
-            className="btn-secondary min-h-[44px] flex-1 px-4 text-xs text-ink-muted sm:flex-none"
-          >
-            Delete
-          </button>
+          {/* Two steps: Delete turns into "Delete? Yes / Cancel". */}
+          <ConfirmDeleteButton
+            itemName={item.title}
+            pending={isPending}
+            onConfirm={() => run(() => deleteKnowledgeItem(item.id))}
+          />
         </div>
         <ActionError message={error} className="mt-2" />
         {item.type === "product" && <StockControls item={item} />}

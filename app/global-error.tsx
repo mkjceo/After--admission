@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { buildErrorLog } from "@/components/error-log";
 
-// Catches errors severe enough to crash the root layout itself. Kept dependency-free
-// and style-free (no Tailwind) since this can render before the app's own styles do.
+// Catches errors severe enough to crash the root layout itself. Kept style-free (no Tailwind)
+// and free of app dependencies (error-log is a pure helper) since this can render before the app's own styles do.
 export default function GlobalError({
   error,
   reset,
@@ -25,12 +26,8 @@ export default function GlobalError({
           "Content-Type": "application/json",
           apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
         },
-        body: JSON.stringify({
-          source: "client",
-          message: error.digest ? `${error.message} [digest:${error.digest}]` : error.message,
-          stack: error.stack ?? null,
-          path: typeof window !== "undefined" ? window.location.pathname : null,
-        }),
+        // Cut to the table's limits first (message 2000, stack 8000, path 300).
+        body: JSON.stringify(buildErrorLog(error)),
       }).catch(() => {});
     } catch {
       // Logging must never make an error page worse

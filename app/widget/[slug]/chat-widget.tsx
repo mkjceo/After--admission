@@ -14,7 +14,8 @@ type ChatMessage = {
   sender: Sender;
   content: string;
   image_url?: string | null;
-  // Parsed from a trailing QUICK_REPLIES:[...] tag on an AI message; absent/empty means none.
+  // From the send response's `quick_replies` field (or, for old stored messages, a legacy trailing
+  // QUICK_REPLIES:[...] tag); absent/empty means none.
   quickReplies?: string[];
 };
 
@@ -43,7 +44,8 @@ const TEMP_PREFIX = "temp-"; // optimistic customer bubble, not yet confirmed by
 const LOCAL_PREFIX = "local-"; // client-only bubble (error notices, replies the server gave no id for)
 
 // A 5xx/gateway/rate-limit answer says nothing about whether the conversation still exists.
-const TRANSIENT_STATUSES = new Set([408, 425, 429, 502, 503, 504]);
+// (500 is included: a server hiccup must not make the widget forget a perfectly good conversation.)
+const TRANSIENT_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 // Error codes the chat function returns as { error: "<code>" }
 const ERR_CONVERSATION_NOT_FOUND = "conversation_not_found";
@@ -57,6 +59,10 @@ const NOTICE_RATE_LIMITED = "You're sending messages quickly. Please wait a few 
 const NOTICE_TOO_LONG = "That message is too long. Please shorten it and try again.";
 const NOTICE_IMAGE_TOO_LARGE = "That photo is too large even after shrinking it. Please try a different one.";
 const NOTICE_INVALID_IMAGE = "That file couldn't be sent as a photo. Please try a different image.";
+const NOTICE_AI_UNAVAILABLE = "Sorry, we couldn't get a reply just now. Your message was received. Please try again in a moment.";
+
+const HEADER_STATUS_AI = "Usually replies instantly";
+const HEADER_STATUS_HUMAN = "A team member is replying";
 
 // Kept comfortably under the server's 4MB storage limit, since base64 text is ~33% bigger
 // than the original bytes.
@@ -96,6 +102,9 @@ async function compressImageToDataUrl(file: File): Promise<{ dataUrl: string; ha
     bitmap.close();
     return null;
   }
+  // JPEG has no transparency: paint white first so a transparent PNG doesn't turn black.
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
 
@@ -185,6 +194,8 @@ function getCustomerRef(businessKey: string) {
 const isPending = (id: string) => id.startsWith(TEMP_PREFIX) || id.startsWith(LOCAL_PREFIX);
 const normalise = (s: string) => s.replace(/\r\n/g, "\n").trim();
 
+// LEGACY: the server now strips tags and sends chips as `quick_replies`. This only cleans up AI
+// messages stored before that change, which can still end in a "QUICK_REPLIES:[a|b|c]" tag.
 // Matches a trailing "QUICK_REPLIES:[a|b|c]" tag. Anchored to the end of the string so it
 // only ever strips a genuine trailing tag, never text that merely mentions it mid-sentence.
 // Deliberately narrow: a missing bracket, missing colon, etc. simply fails to match, which is
@@ -267,6 +278,19 @@ function mergeMessages(prev: ChatMessage[], incoming: IncomingMessage[]): ChatMe
   return next;
 }
 
+// Chips from the server's `quick_replies` field: only strings, trimmed, at most 4.
+function toQuickReplies(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const option of value) {
+    if (typeof option !== "string") continue;
+    const trimmed = option.trim();
+    if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+    if (out.length >= MAX_QUICK_REPLIES) break;
+  }
+  return out;
+}
+
 function toIncoming(list: unknown): IncomingMessage[] {
   if (!Array.isArray(list)) return [];
   const out: IncomingMessage[] = [];
@@ -276,7 +300,7 @@ function toIncoming(list: unknown): IncomingMessage[] {
     if (typeof m.id !== "string" && typeof m.id !== "number") continue;
     const sender: Sender = m.sender === "customer" ? "customer" : m.sender === "owner" ? "owner" : "ai";
     const rawContent = typeof m.content === "string" ? m.content : "";
-    // Only AI messages ever carry the tag; leave customer/owner text exactly as typed.
+    // Only (old) AI messages ever carry the tag; leave customer/owner text exactly as typed.
     const { text, quickReplies } =
       sender === "ai" ? extractQuickReplies(rawContent) : { text: rawContent, quickReplies: [] as string[] };
     out.push({
@@ -293,7 +317,15 @@ function toIncoming(list: unknown): IncomingMessage[] {
 /* -------------------------------------------------------------- history */
 
 type HistoryResult =
-  | { kind: "ok"; messages: IncomingMessage[] }
+  | {
+      kind: "ok";
+      messages: IncomingMessage[];
+      // Whether the business has taken over (the AI stays quiet); undefined if the server didn't say.
+      aiPaused?: boolean;
+      // created_at of the newest message in this response, exactly as the server wrote it; sent back
+      // as `since` so the next poll only returns what is newer. Undefined when nothing came back.
+      latestCreatedAt?: string;
+    }
   | { kind: "gone"; explicit: boolean } // this conversation isn't valid for us; explicit = the server said conversation_not_found
   | { kind: "error" }; // network trouble / transient server trouble: says nothing about the conversation
 
@@ -301,7 +333,8 @@ async function fetchHistory(
   publicKey: string,
   customerRef: string,
   conversationId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  since?: string | null
 ): Promise<HistoryResult> {
   try {
     const res = await fetch(CHAT_URL, {
@@ -312,6 +345,7 @@ async function fetchHistory(
         customer_ref: customerRef,
         action: "history",
         conversation_id: conversationId,
+        ...(since ? { since } : {}),
       }),
       signal,
     });
@@ -322,7 +356,19 @@ async function fetchHistory(
     if (!res.ok) return TRANSIENT_STATUSES.has(res.status) ? { kind: "error" } : { kind: "gone", explicit: false };
     if (!data || typeof data !== "object") return { kind: "error" };
     if (data.error) return { kind: "gone", explicit: false };
-    return { kind: "ok", messages: toIncoming(data.messages) };
+    // The server returns messages oldest first, so the last one carries the newest created_at.
+    const raw: unknown[] = Array.isArray(data.messages) ? data.messages : [];
+    let latestCreatedAt: string | undefined;
+    for (const item of raw) {
+      const createdAt = item && typeof item === "object" ? (item as Record<string, unknown>).created_at : undefined;
+      if (typeof createdAt === "string" && createdAt) latestCreatedAt = createdAt;
+    }
+    return {
+      kind: "ok",
+      messages: toIncoming(data.messages),
+      aiPaused: typeof data.ai_paused === "boolean" ? data.ai_paused : undefined,
+      latestCreatedAt,
+    };
   } catch {
     return { kind: "error" };
   }
@@ -363,12 +409,17 @@ export default function ChatWidget({
   const [imageError, setImageError] = useState<string | null>(null);
   const [isCompressingImage, setIsCompressingImage] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  // True once the business has taken over the chat: the AI stays quiet until they hand it back.
+  const [aiPaused, setAiPaused] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sendButtonRef = useRef<HTMLButtonElement>(null);
   const conversationIdRef = useRef<string | null>(null);
+  // created_at of the newest message the history endpoint has returned for the CURRENT conversation.
+  // null = the next history call loads everything (first load, or the conversation changed).
+  const sinceRef = useRef<string | null>(null);
   const isSendingRef = useRef(false);
   // True while an IME composition (e.g. Japanese/Chinese input) is in progress, so the
   // Enter keystroke that confirms a candidate doesn't also submit the message.
@@ -417,6 +468,8 @@ export default function ChatWidget({
     (id: string) => {
       if (conversationIdRef.current === id) {
         conversationIdRef.current = null;
+        sinceRef.current = null;
+        setAiPaused(false);
         storageRemove(conversationKey(publicKey));
       }
     },
@@ -439,7 +492,12 @@ export default function ChatWidget({
         forgetConversation(stored); // no-op if a send already moved us onto a newer conversation
         return;
       }
-      if (result.kind === "ok") commit((prev) => mergeMessages(prev, result.messages));
+      if (result.kind === "ok") {
+        // Only keep the cursor if this is still the current conversation.
+        if (conversationIdRef.current === stored && result.latestCreatedAt) sinceRef.current = result.latestCreatedAt;
+        if (result.aiPaused !== undefined) setAiPaused(result.aiPaused);
+        commit((prev) => mergeMessages(prev, result.messages));
+      }
       kickPollRef.current();
     })();
 
@@ -482,17 +540,24 @@ export default function ChatWidget({
       const startedInEpoch = epoch;
       let gotNew = false;
       try {
-        const result = await fetchHistory(publicKey, getCustomerRef(publicKey), id, controller.signal);
+        const result = await fetchHistory(publicKey, getCustomerRef(publicKey), id, controller.signal, sinceRef.current);
         if (stopped || controller.signal.aborted) return;
         if (result.kind === "gone" && result.explicit) {
           // The server says this conversation isn't ours: forget it; the next send starts fresh.
           forgetConversation(id);
           return;
         }
-        if (result.kind === "ok" && result.messages.length) {
-          const before = messagesRef.current.length;
-          commit((prev) => mergeMessages(prev, result.messages));
-          gotNew = messagesRef.current.length > before;
+        if (result.kind === "ok") {
+          // Ignore the answer if the conversation changed while this poll was in flight.
+          if (conversationIdRef.current === id) {
+            if (result.latestCreatedAt) sinceRef.current = result.latestCreatedAt;
+            if (result.aiPaused !== undefined) setAiPaused(result.aiPaused);
+            if (result.messages.length) {
+              const before = messagesRef.current.length;
+              commit((prev) => mergeMessages(prev, result.messages));
+              gotNew = messagesRef.current.length > before;
+            }
+          }
         }
       } finally {
         if (inFlight === controller) inFlight = null;
@@ -603,8 +668,39 @@ export default function ChatWidget({
         ({ res, data } = await post(null));
       }
 
+      // The server hands back the conversation id even when it could not finish the job (the AI was
+      // unavailable, or an unexpected error after the message was saved). Remember it straight away,
+      // so a retry continues THIS conversation instead of starting a duplicate.
+      const rememberConversation = (d: unknown) => {
+        if (!d || typeof d !== "object") return;
+        const id = (d as Record<string, unknown>).conversation_id;
+        if (typeof id !== "string" || !id) return;
+        if (conversationIdRef.current !== id) sinceRef.current = null; // a different conversation: next history call is a full load
+        conversationIdRef.current = id;
+        storageSet(conversationKey(publicKey), id);
+      };
+
       if (!res.ok || !data || typeof data !== "object") {
         const code = data && typeof data === "object" ? data.error : null;
+        rememberConversation(data);
+        const savedId = data && typeof data === "object" ? (data as Record<string, unknown>).customer_message_id : null;
+        if (typeof savedId === "string" && savedId) {
+          // The customer's message IS saved on the server (only the AI's answer is missing): keep the
+          // bubble, swapped for its server copy, and invite a retry rather than pretending it failed.
+          commit((prev) =>
+            mergeMessages(prev, [
+              {
+                id: savedId,
+                sender: "customer",
+                content: text,
+                image_url: image?.dataUrl ?? null,
+                replaces: tempId,
+              },
+            ])
+          );
+          addNotice(NOTICE_AI_UNAVAILABLE);
+          return;
+        }
         if (res.status === 429 || code === ERR_RATE_LIMITED) fail(NOTICE_RATE_LIMITED);
         else if (code === ERR_MESSAGE_TOO_LONG) fail(NOTICE_TOO_LONG);
         else if (code === ERR_IMAGE_TOO_LARGE) fail(NOTICE_IMAGE_TOO_LARGE);
@@ -616,13 +712,17 @@ export default function ChatWidget({
         return;
       }
 
-      if (typeof data.conversation_id === "string" && data.conversation_id) {
-        conversationIdRef.current = data.conversation_id;
-        storageSet(conversationKey(publicKey), data.conversation_id);
-      }
+      rememberConversation(data);
+      if (typeof data.ai_paused === "boolean") setAiPaused(data.ai_paused);
 
+      // `reply` is null when the business has taken over (the AI stays quiet): nothing to show.
       const rawReply = typeof data.reply === "string" ? data.reply : "";
-      const { text: reply, quickReplies } = extractQuickReplies(rawReply);
+      // The server sends clean text plus a separate `quick_replies` list. The legacy tag parser only
+      // matters for an old server version and is harmless on clean text.
+      const legacy = extractQuickReplies(rawReply);
+      const reply = legacy.text;
+      const fromServer = toQuickReplies(data.quick_replies);
+      const quickReplies = fromServer.length ? fromServer : legacy.quickReplies;
       const imageUrl = typeof data.image_url === "string" ? data.image_url : null;
       const incoming: IncomingMessage[] = [
         {
@@ -729,7 +829,7 @@ export default function ChatWidget({
           <p className="truncate font-medium text-white">{businessName}</p>
           <p className="flex items-center gap-1.5 text-xs text-white/70">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />
-            <span className="truncate">Usually replies instantly</span>
+            <span className="truncate">{aiPaused ? HEADER_STATUS_HUMAN : HEADER_STATUS_AI}</span>
           </p>
         </div>
       </button>
@@ -807,7 +907,8 @@ export default function ChatWidget({
             </div>
           );
         })}
-        {isSending && (
+        {/* No typing dots while the business has the chat: the AI will not answer, so there is nothing to wait for. */}
+        {isSending && !aiPaused && (
           <div className="max-w-[80%]" role="status">
             <div className="inline-flex items-center gap-1 rounded-md border border-line bg-white px-3.5 py-3 shadow-sm">
               <span className="typing-dot h-1.5 w-1.5 rounded-full bg-ink-muted" style={{ animationDelay: "0ms" }} />

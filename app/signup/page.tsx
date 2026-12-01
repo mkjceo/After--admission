@@ -1,25 +1,16 @@
 import Link from "next/link";
 import { signUp } from "@/lib/actions";
+import { flashMessage } from "@/lib/messages";
+import { LIMITS } from "@/lib/validation";
 import SubmitButton from "@/components/submit-button";
-
-// Fixed, short messages keyed by error code - never render the query string
-// itself, so nothing arbitrary (Supabase-specific or otherwise) reaches the
-// page as free text.
-const ERROR_MESSAGES: Record<string, string> = {
-  email_taken: "An account with that email already exists. Try logging in instead.",
-  weak_password: "Please choose a password with at least 8 characters.",
-  rate_limited: "Too many attempts. Please wait a moment and try again.",
-  auth_error: "We couldn't create your account. Please try again.",
-};
 
 export default function SignupPage({
   searchParams,
 }: {
   searchParams: { error?: string };
 }) {
-  const errorMessage = searchParams.error
-    ? ERROR_MESSAGES[searchParams.error] ?? ERROR_MESSAGES.auth_error
-    : null;
+  // The URL only carries a short code; the text comes from lib/messages.ts (unknown code = no message).
+  const errorMessage = flashMessage("error", searchParams.error);
 
   return (
     <main className="flex min-h-screen items-center justify-center px-6">
@@ -41,13 +32,28 @@ export default function SignupPage({
             <label className="field-label" htmlFor="full_name">
               Your name
             </label>
-            <input className="field-input" id="full_name" name="full_name" required />
+            <input
+              className="field-input"
+              id="full_name"
+              name="full_name"
+              autoComplete="name"
+              maxLength={LIMITS.fullName}
+              required
+            />
           </div>
           <div>
             <label className="field-label" htmlFor="email">
               Email
             </label>
-            <input className="field-input" id="email" name="email" type="email" required />
+            <input
+              className="field-input"
+              id="email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              maxLength={LIMITS.email}
+              required
+            />
           </div>
           <div>
             <label className="field-label" htmlFor="password">
@@ -58,7 +64,8 @@ export default function SignupPage({
               id="password"
               name="password"
               type="password"
-              minLength={8}
+              autoComplete="new-password"
+              minLength={LIMITS.passwordMin}
               required
             />
           </div>

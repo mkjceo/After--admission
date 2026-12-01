@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { buildErrorLog } from "@/components/error-log";
 
 export default function Error({
   error,
@@ -22,12 +23,8 @@ export default function Error({
       const supabase = createClient();
       supabase
         .from("error_logs")
-        .insert({
-          source: "client",
-          message: error.digest ? `${error.message} [digest:${error.digest}]` : error.message,
-          stack: error.stack ?? null,
-          path: typeof window !== "undefined" ? window.location.pathname : null,
-        })
+        // Cut to the table's limits first (message 2000, stack 8000, path 300).
+        .insert(buildErrorLog(error))
         .then(
           () => {},
           () => {}

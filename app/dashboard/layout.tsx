@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { getUserBusiness } from "@/lib/get-user-business";
-import { signOut } from "@/lib/actions";
+import { getUserBusiness, getUserBusinesses } from "@/lib/get-user-business";
+import { signOut, switchBusiness } from "@/lib/actions";
 import DashboardNav from "@/components/dashboard-nav";
 
 // The manifest is only attached to the app itself (dashboard + onboarding), not to the
@@ -13,6 +13,15 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   if (!user) redirect("/login");
   if (!business) redirect("/onboarding");
+
+  // Every business this person belongs to (as owner or staff). Only used to offer a
+  // "Switch business" control; if this lookup fails the dashboard still loads without it.
+  let businesses: { id: string; name: string; role: "owner" | "staff" }[] = [];
+  try {
+    businesses = await getUserBusinesses();
+  } catch (err) {
+    console.error("getUserBusinesses failed:", err);
+  }
 
   const navItems = [
     { href: "/dashboard", label: "Overview" },
@@ -43,6 +52,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
         businessName={business.name}
         role={role === "owner" ? "owner" : "staff"}
         signOutAction={signOut}
+        businesses={businesses}
+        activeBusinessId={business.id}
+        switchBusinessAction={switchBusiness}
       />
       <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
     </div>

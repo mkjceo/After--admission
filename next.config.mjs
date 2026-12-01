@@ -27,6 +27,14 @@ const nextConfig = {
         headers: [{ key: "X-Frame-Options", value: "DENY" }],
       },
       {
+        source: "/forgot-password",
+        headers: [{ key: "X-Frame-Options", value: "DENY" }],
+      },
+      {
+        source: "/reset-password",
+        headers: [{ key: "X-Frame-Options", value: "DENY" }],
+      },
+      {
         source: "/onboarding/:path*",
         headers: [{ key: "X-Frame-Options", value: "DENY" }],
       },

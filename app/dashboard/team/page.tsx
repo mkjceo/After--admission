@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getUserBusiness } from "@/lib/get-user-business";
 import { getPlan } from "@/lib/plans";
+import FlashMessage from "@/components/flash-message";
 import type { BusinessMember } from "@/lib/types";
 import InviteForm from "./invite-form";
 import TeamMemberRow from "./team-member-row";
@@ -36,11 +37,7 @@ export default async function TeamPage({
       </p>
 
       {/* The success message is shown by InviteForm itself (it also clears the email box). */}
-      {searchParams.error && (
-        <p role="alert" className="mb-4 rounded-sm border border-gold/40 bg-gold-dim px-3.5 py-2.5 text-sm text-ink">
-          {searchParams.error}
-        </p>
-      )}
+      <FlashMessage kind="error" code={searchParams.error} />
 
       {plan.teamEnabled ? (
         <InviteForm businessId={business.id} />

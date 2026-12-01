@@ -14,8 +14,8 @@ const FEATURES = [
     body: "See every conversation as it happens, and step in yourself whenever the AI hands one off to you.",
   },
   {
-    title: "Pay for what you use",
-    body: "A small monthly base, then only pay more as your AI actually handles more conversations.",
+    title: "A plan that fits your business",
+    body: "Pick a monthly plan with a set number of conversations, and move up when your business grows.",
   },
 ];
 
@@ -61,7 +61,7 @@ export default function LandingPage() {
         </h1>
         <p className="mx-auto mb-9 max-w-xl text-lg text-ink-muted">
           Add your products, prices, and FAQs. Your customers get instant, accurate answers.
-          You get every conversation in one place, and only pay for what's used.
+          You get every conversation in one place.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <Link href="/signup" className="btn-primary px-6 py-3 text-base">
@@ -104,8 +104,7 @@ export default function LandingPage() {
 
       <section className="border-t border-line bg-ink py-16 text-center">
         <div className="mx-auto max-w-xl px-6">
-          <h2 className="mb-4 text-3xl text-paper">Ready to give your business its AI assistant?</h2>
-          <p className="mb-8 text-sm text-paper/70">No card required to start.</p>
+          <h2 className="mb-8 text-3xl text-paper">Ready to give your business its AI assistant?</h2>
           <Link
             href="/signup"
             className="inline-flex items-center justify-center rounded-md bg-gold px-6 py-3 text-base font-medium text-ink hover:bg-gold/90"

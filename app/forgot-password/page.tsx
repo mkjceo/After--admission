@@ -1,12 +1,17 @@
 import Link from "next/link";
 import { requestPasswordReset } from "@/lib/actions";
+import { flashMessage } from "@/lib/messages";
 import SubmitButton from "@/components/submit-button";
 
 export default function ForgotPasswordPage({
   searchParams,
 }: {
-  searchParams: { success?: string };
+  searchParams: { success?: string; error?: string };
 }) {
+  // The URL only carries a short code; the text comes from lib/messages.ts (unknown code = no message).
+  const successMessage = flashMessage("success", searchParams.success);
+  const errorMessage = flashMessage("error", searchParams.error);
+
   return (
     <main className="flex min-h-screen items-center justify-center px-6">
       <div className="w-full max-w-sm">
@@ -18,9 +23,15 @@ export default function ForgotPasswordPage({
           Enter your email and, if we find an account, we'll send a link to reset your password.
         </p>
 
-        {searchParams.success ? (
+        {errorMessage && (
+          <p className="mb-4 rounded-sm border border-gold/40 bg-gold-dim px-3.5 py-2.5 text-sm text-ink">
+            {errorMessage}
+          </p>
+        )}
+
+        {successMessage ? (
           <p className="mb-4 rounded-sm border border-teal/30 bg-teal-dim px-3.5 py-2.5 text-sm text-teal">
-            {searchParams.success}
+            {successMessage}
           </p>
         ) : (
           <form action={requestPasswordReset} className="space-y-4">
@@ -28,7 +39,15 @@ export default function ForgotPasswordPage({
               <label className="field-label" htmlFor="email">
                 Email
               </label>
-              <input className="field-input" id="email" name="email" type="email" required />
+              <input
+                className="field-input"
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                maxLength={254}
+                required
+              />
             </div>
             <SubmitButton pendingText="Sending...">Send reset link</SubmitButton>
           </form>

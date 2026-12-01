@@ -4,9 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { updateBusinessCustomization } from "@/lib/actions";
 import SubmitButton from "@/components/submit-button";
+import CharCounter from "@/components/char-counter";
 import ImageUploadField from "./image-upload-field";
 
 const DEFAULT_COLOR = "#14213D";
+// Shared limits (database and server enforce the same numbers).
+const MAX_LOCATION = 200;
+const MAX_WORKING_HOURS = 200;
 
 export default function CustomizationForm({
   businessId,
@@ -28,6 +32,10 @@ export default function CustomizationForm({
   workingHours: string | null;
 }) {
   const [color, setColor] = useState(themeColor || DEFAULT_COLOR);
+  // Controlled (not defaultValue) so that what the owner typed is kept if the server sends
+  // back an error instead of saving.
+  const [locationValue, setLocationValue] = useState(location ?? "");
+  const [hoursValue, setHoursValue] = useState(workingHours ?? "");
   // Per-field upload flags so Save stays disabled while *any* image is still uploading.
   const [uploading, setUploading] = useState<Record<string, boolean>>({});
   const anyUploading = Object.values(uploading).some(Boolean);
@@ -102,8 +110,9 @@ export default function CustomizationForm({
           id="location"
           name="location"
           placeholder="e.g. Lekki, Lagos"
-          defaultValue={location ?? ""}
-          maxLength={120}
+          value={locationValue}
+          onChange={(e) => setLocationValue(e.target.value)}
+          maxLength={MAX_LOCATION}
         />
         <p className="mt-1.5 text-xs text-ink-muted">Shown on your AI's profile panel.</p>
       </div>
@@ -117,9 +126,11 @@ export default function CustomizationForm({
           id="working_hours"
           name="working_hours"
           placeholder="e.g. Mon-Sat, 9am - 7pm WAT"
-          defaultValue={workingHours ?? ""}
-          maxLength={200}
+          value={hoursValue}
+          onChange={(e) => setHoursValue(e.target.value)}
+          maxLength={MAX_WORKING_HOURS}
         />
+        <CharCounter length={hoursValue.length} max={MAX_WORKING_HOURS} className="mt-1" />
         <p className="mt-1.5 text-xs text-ink-muted">
           Your AI checks the real current time against this and lets customers know if you're
           currently open or closed, and when to expect a reply.

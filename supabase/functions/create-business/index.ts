@@ -49,13 +49,14 @@ Deno.serve(async (req: Request) => {
 
     const serviceClient = createClient(SUPABASE_URL!, SERVICE_ROLE_KEY!);
 
-    // One business per user. If they already have one (double-tap, retry, back button),
+    // One OWNED business per user (being staff somewhere else does not count). If they already own one (double-tap, retry, back button),
     // return it instead of creating a duplicate.
     const { data: existing } = await serviceClient
       .from("business_members")
       .select("business_id")
       .eq("user_id", user.id)
       .eq("status", "active")
+      .eq("role", "owner")
       .order("created_at", { ascending: true })
       .limit(1);
     if (existing && existing.length > 0) return json({ business_id: existing[0].business_id, existing: true });

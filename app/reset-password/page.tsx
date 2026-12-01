@@ -1,24 +1,16 @@
 import Link from "next/link";
 import { updatePassword } from "@/lib/actions";
+import { flashMessage } from "@/lib/messages";
+import { LIMITS } from "@/lib/validation";
 import SubmitButton from "@/components/submit-button";
-
-// Fixed, short messages keyed by error code - never render the query string
-// itself, so nothing arbitrary reaches the page as free text.
-const ERROR_MESSAGES: Record<string, string> = {
-  weak_password: "Password must be at least 8 characters.",
-  mismatch: "Passwords don't match.",
-  update_failed: "We couldn't update your password. Please try again.",
-  link_expired: "That link has expired. Request a new password reset email.",
-};
 
 export default function ResetPasswordPage({
   searchParams,
 }: {
   searchParams: { error?: string };
 }) {
-  const errorMessage = searchParams.error
-    ? ERROR_MESSAGES[searchParams.error] ?? ERROR_MESSAGES.update_failed
-    : null;
+  // The URL only carries a short code; the text comes from lib/messages.ts (unknown code = no message).
+  const errorMessage = flashMessage("error", searchParams.error);
 
   return (
     <main className="flex min-h-screen items-center justify-center px-6">
@@ -45,7 +37,8 @@ export default function ResetPasswordPage({
               id="password"
               name="password"
               type="password"
-              minLength={8}
+              autoComplete="new-password"
+              minLength={LIMITS.passwordMin}
               required
             />
           </div>
@@ -58,7 +51,8 @@ export default function ResetPasswordPage({
               id="confirm_password"
               name="confirm_password"
               type="password"
-              minLength={8}
+              autoComplete="new-password"
+              minLength={LIMITS.passwordMin}
               required
             />
           </div>

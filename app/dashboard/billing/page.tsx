@@ -4,6 +4,7 @@ import { getUserBusiness } from "@/lib/get-user-business";
 import { getPlan, currency } from "@/lib/plans";
 import type { PlanTier } from "@/lib/types";
 import PaymentFailedBanner from "@/components/payment-failed-banner";
+import UsageBanner from "@/components/usage-banner";
 import RefreshButton from "@/components/refresh-button";
 import UpgradeButton from "./upgrade-button";
 
@@ -36,9 +37,6 @@ export default async function BillingPage({
   // getPlan() falls back to Starter for an unknown tier, so treat an unknown tier as Starter here too.
   const currentIndex = Math.max(0, TIER_ORDER.indexOf(business.plan_tier));
   const used = usage?.conversations_count ?? 0;
-  const overage = Math.max(0, used - plan.includedConversations);
-  const overageCost = overage * plan.overageRate;
-  const estimatedTotal = plan.basePrice + overageCost;
   const percent =
     plan.includedConversations > 0 ? Math.min(100, Math.round((used / plan.includedConversations) * 100)) : 0;
 
@@ -48,6 +46,9 @@ export default async function BillingPage({
       <p className="mb-8 text-sm text-ink-muted">Your plan, this month's usage, and what it costs.</p>
 
       {business.payment_failed_at && <PaymentFailedBanner />}
+
+      {/* No link: this already is the billing page. */}
+      <UsageBanner used={used} included={plan.includedConversations} />
 
       {searchParams.checkout === "complete" && (
         // Deliberately neutral: coming back from Paystack does not prove the payment succeeded.
@@ -74,21 +75,15 @@ export default async function BillingPage({
           <div className="h-full rounded-full bg-gold" style={{ width: `${percent}%` }} />
         </div>
 
-        {overage > 0 && (
-          <p className="mt-3 rounded-sm bg-gold-dim px-3.5 py-2.5 text-sm text-ink">
-            {overage} conversations over your plan this month, at {currency(plan.overageRate)} each ={" "}
-            {currency(overageCost)} extra.
-          </p>
-        )}
 
         <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-4 text-sm">
           <span className="text-ink-muted">Base plan</span>
           <span className="font-mono text-ink">{currency(plan.basePrice)}</span>
         </div>
-        <div className="mt-1 flex items-center justify-between gap-3 text-sm">
-          <span className="text-ink-muted">Estimated total this month</span>
-          <span className="font-mono text-ink">{currency(estimatedTotal)}</span>
-        </div>
+        <p className="mt-3 text-xs text-ink-muted">
+          When all {plan.includedConversations.toLocaleString()} conversations are used, your AI pauses for customers until you
+          upgrade or the month resets. Their messages still reach your inbox.
+        </p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -109,7 +104,7 @@ export default async function BillingPage({
               </p>
               <p className="mb-3 text-xs text-ink-muted">{p.description}</p>
               <p className="text-xs text-ink-muted">{p.includedConversations.toLocaleString()} conversations included</p>
-              <p className="mb-3 text-xs text-ink-muted">{currency(p.overageRate)} per conversation after</p>
+              <p className="mb-3 text-xs text-ink-muted">AI pauses when the limit is reached</p>
               {p.wallpaperEnabled && <p className="text-xs text-teal">✓ Custom chat wallpaper</p>}
               {p.teamEnabled && <p className="mb-3 text-xs text-teal">✓ Team accounts</p>}
               <div className="mt-auto pt-3">

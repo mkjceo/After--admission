@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionResult } from "@/lib/types";
 
 const FALLBACK_ERROR = "Something went wrong. Please try again.";
@@ -12,21 +12,44 @@ const FALLBACK_ERROR = "Something went wrong. Please try again.";
 //    really worked and are kept (with the error shown) when it did not.
 //  - A thrown/rejected action (network drop, expired session) is caught here too, so a
 //    failed action can never bubble up to error.tsx.
+//
+// React 18 note: `startTransition` only accepts a synchronous callback, and the pending flag
+// of `useTransition` stops tracking at the first `await`. So this hook owns its own pending
+// state and clears it in `finally`. (Next already wraps every server action call in its own
+// transition, so the page still refreshes after revalidatePath.)
 export function useAction() {
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // A ref (not state) so a second tap in the same frame, before React has re-rendered the
+  // disabled button, is still ignored.
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const run = useCallback((action: () => Promise<ActionResult>, onSuccess?: () => void) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setError(null);
-    startTransition(async () => {
+    setIsPending(true);
+
+    void (async () => {
       try {
         const result = await action();
         if (result.ok) onSuccess?.();
-        else setError(result.error);
+        else if (mounted.current) setError(result.error);
       } catch {
-        setError(FALLBACK_ERROR);
+        if (mounted.current) setError(FALLBACK_ERROR);
+      } finally {
+        inFlight.current = false;
+        if (mounted.current) setIsPending(false);
       }
-    });
+    })();
   }, []);
 
   const clearError = useCallback(() => setError(null), []);
