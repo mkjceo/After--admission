@@ -40,7 +40,7 @@ const ERROR_MESSAGES = {
   details_too_long: "The details are too long. Please use 2,000 characters or fewer.",
   price_invalid: "Enter the price as a plain number, like 2500 or 2500.50.",
   price_decimals: "The price can have at most 2 decimal places.",
-  price_too_high: "The price can't be more than 1,000,000,000.",
+  price_too_high: "The price can't be more than 100,000,000,000.",
   stock_invalid: "Stock must be a whole number from 0 to 1,000,000, or left blank.",
   image_invalid: "That image can't be used. Please upload it again.",
 

@@ -9,7 +9,7 @@
  *       If missing: customer chat and "test" answer 500 { error: "Service unavailable" }
  *       (history polling still works, so open chats keep showing owner replies).
  *   GROQ_TEXT_MODEL         Optional. Default "openai/gpt-oss-120b" (a reasoning model).
- *   GROQ_VISION_MODEL       Optional. Default "qwen/qwen3.6-27b". Used only when a photo is attached.
+ *   GROQ_VISION_MODEL       Optional. Default "qwen/qwen3.8-27b". Used only when a photo is attached.
  *       If the id is wrong Groq answers 4xx: the photo request is retried without the image and
  *       the customer is told the photo could not be read.
  *   SITE_URL                Optional but recommended, e.g. https://your-app.vercel.app.
@@ -53,7 +53,7 @@ const SINCE_OVERLAP_MS = 2000;    // `since` reaches back a little so a message 
 
 // Models are configurable so a Groq model rename never needs a code change.
 const TEXT_MODEL = Deno.env.get("GROQ_TEXT_MODEL") || "openai/gpt-oss-120b";
-const VISION_MODEL = Deno.env.get("GROQ_VISION_MODEL") || "qwen/qwen3.6-27b";
+const VISION_MODEL = Deno.env.get("GROQ_VISION_MODEL") || "qwen/qwen3.8-27b";
 // Reasoning tokens count toward this limit, so it must be well above the visible reply length.
 const MAX_COMPLETION_TOKENS = 1500;
 const GROQ_TIMEOUT_MS = 40_000;
@@ -332,18 +332,24 @@ const norm = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/
 // "<title> x <qty>"  (also "×", "*", or the other way round: "2 x <title>")
 const ORDER_LINE_TRAILING_QTY_RE = /^(.+?)\s*(?:\s[xX]|[×*])\s*(\d{1,3})$/;
 const ORDER_LINE_LEADING_QTY_RE = /^(\d{1,3})\s*(?:[xX×*])\s*(.+)$/;
+// The model is told to write  items=<title> x <qty> | ...; delivery=<text>  but real output varies:
+// "item=" or "items=", the delivery part after ";" or "|" or a new line, and "address=" for "delivery=".
+const ORDER_FIELDS_RE =
+  /^\s*items?\s*[=:]\s*([\s\S]*?)(?:\s*(?:;|\||\n)\s*(?:delivery|address|deliver(?:y)?\s*(?:details|address)?)\s*[=:]\s*([\s\S]*))?\s*$/i;
 
 // Returns null unless the tag holds at least one valid line and every line is valid.
+// A line with no quantity counts as 1 (the customer confirmed that item, so a missing "x 1" must
+// not lose the order); an explicit quantity must still be 1..50.
 function parseOrderTag(inner: string): ParsedOrder | null {
-  const m = inner.match(/^\s*items\s*=\s*([\s\S]*?)(?:\s*;\s*delivery\s*=\s*([\s\S]*))?\s*$/i);
+  const m = inner.match(ORDER_FIELDS_RE);
   if (!m) return null;
-  const pieces = m[1].split(/\s*\|\s*|\n/).map((s) => s.trim()).filter(Boolean);
+  const pieces = m[1].split(/\s*\|\s*|\s*;\s*|\n/).map((x) => x.replace(/^[-•]\s*/, "").trim()).filter(Boolean);
   if (pieces.length === 0 || pieces.length > MAX_ORDER_LINES) return null;
 
   const lines: OrderLine[] = [];
   for (const piece of pieces) {
     let title: string;
-    let qtyText: string;
+    let qtyText: string | null;
     const trailing = piece.match(ORDER_LINE_TRAILING_QTY_RE);
     const leading = trailing ? null : piece.match(ORDER_LINE_LEADING_QTY_RE);
     if (trailing) {
@@ -353,11 +359,12 @@ function parseOrderTag(inner: string): ParsedOrder | null {
       title = leading[2];
       qtyText = leading[1];
     } else {
-      return null;
+      title = piece;
+      qtyText = null; // no quantity written: one unit
     }
     title = title.replace(/\s+/g, " ").trim();
-    const qty = Number.parseInt(qtyText, 10);
-    if (!title || title.length > MAX_ORDER_TITLE_CHARS) return null;
+    if (!title || title.length > MAX_ORDER_TITLE_CHARS || /[=\[\]]/.test(title)) return null;
+    const qty = qtyText === null ? 1 : Number.parseInt(qtyText, 10);
     if (!Number.isInteger(qty) || qty < 1 || qty > MAX_ORDER_QTY) return null;
     lines.push({ title, qty });
   }
@@ -414,7 +421,8 @@ async function handleOrder(
 ): Promise<OrderOutcome> {
   const parsed = parseOrderTag(orderRaw);
   if (!parsed) {
-    await logDiagnostic(supabase, "Order tag ignored: items did not parse to valid lines", "order_create");
+    const itemsPart = orderRaw.split(/[;|\n]\s*(?:delivery|address)/i)[0].replace(/\s+/g, " ").slice(0, 150);
+    await logDiagnostic(supabase, `Order tag ignored: items did not parse to valid lines (tag started: ${itemsPart})`, "order_create");
     return { kind: "rejected" };
   }
 

@@ -12,7 +12,7 @@ const MAX_STOCK = 1000000;
 // Shared limits (database and server enforce the same numbers).
 const MAX_TITLE = 120;
 const MAX_DETAILS = 2000;
-const MAX_PRICE = 1000000000;
+const MAX_PRICE = 100000000000;
 
 // The fields live in a child that remounts on resetKey: a successful add clears every field and
 // the uploaded photo. A failed add does not remount it, and the inputs are controlled, so

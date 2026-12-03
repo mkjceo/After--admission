@@ -6,7 +6,7 @@
 export const LIMITS = {
   knowledgeTitle: 120,
   knowledgeDetails: 2000, // the database allows 4000; we use 2000
-  priceMax: 1_000_000_000,
+  priceMax: 100_000_000_000,
   workingHours: 200,
   location: 200,
   industry: 100,
@@ -145,7 +145,7 @@ export function checkPrice(input: string): PriceCheck {
   return { ok: true, value };
 }
 
-// Parses a price string into a number from 0 to 1,000,000,000 (max 2 decimals), or null if the
+// Parses a price string into a number from 0 to 100,000,000,000 (max 2 decimals), or null if the
 // input is blank or not a valid price. Use checkPrice when you need to tell those apart.
 export function parsePrice(input: string): number | null {
   const result = checkPrice(input);
